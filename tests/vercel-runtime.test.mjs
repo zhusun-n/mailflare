@@ -98,7 +98,7 @@ test("the database limiter creates its table, counts there and falls back to mem
 	});
 });
 
-test("a Vercel Queues send keeps a delayed message long enough, and one tick is asked for per five minutes", async () => {
+test("Vercel Queues preserves delayed mail delivery without a recurring maintenance tick", async () => {
 	const sent = (globalThis.__queueSends = []);
 	const queues = await load("vercel-queues", "server/runtime/vercel-queues.ts", {
 		"@vercel/queue": "export const send = async (...args) => void globalThis.__queueSends.push(args); export const handleCallback = () => {};",
@@ -108,19 +108,52 @@ test("a Vercel Queues send keeps a delayed message long enough, and one tick is 
 	assert.deepEqual(sent[0], ["mailflare", { queue: "outbound", body: { kind: "email.scheduled" } }, { delaySeconds: 86400, retentionSeconds: 172800 }]);
 	await assert.rejects(outbound.send({ imapPassword: "pw" }), /IMAP/);
 
-	sent.length = 0;
-	let now = 1_000 * 300_000 + 10_000;
-	const schedule = queues.openVercelQueues("production", () => now);
-	await schedule.ensureTick();
-	await schedule.ensureTick();
+
+	assert.equal(typeof queues.openVercelQueues().handleCallback, "function");
+	assert.equal("ensureTick" in queues.openVercelQueues(), false);
 	assert.equal(sent.length, 1);
-	assert.deepEqual(sent[0][2], { delaySeconds: 290, idempotencyKey: "tick-1001", retentionSeconds: 3600 });
-	// Slightly before the mark counts as that mark's run.
-	now = 1_001 * 300_000 - 2_000;
-	await schedule.ensureTick();
-	assert.equal(sent[1][2].idempotencyKey, "tick-1002");
-	await queues.openVercelQueues("preview").ensureTick();
-	assert.equal(sent.length, 2);
+});
+
+test("legacy frequent cron acknowledges old ticks without opening the database", async (t) => {
+	const previous = process.env.CRON_SECRET;
+	process.env.CRON_SECRET = "test-cron";
+	t.after(() => {
+		if (previous === undefined) delete process.env.CRON_SECRET;
+		else process.env.CRON_SECRET = previous;
+	});
+	const cron = await load("vercel-daily-cron", "src/app/api/internal/cron/[schedule]/route.ts", {
+		"@/lib/api-keys": "export const timingSafeEqualText = (a, b) => a === b;",
+		"@/lib/runtime": "export const isVercelRuntime = () => true;",
+		"@/lib/cloudflare": "export const getEnv = () => { throw new Error('database must stay asleep'); };",
+		"@/lib/scheduled/jobs": "export const vercelMailDailyJobs = () => []; export const runScheduledJob = () => true;",
+	});
+	const call = (schedule, authorized) => cron.GET(new Request(`https://mail.example.com/api/internal/cron/${schedule}`, {
+		headers: authorized ? { Authorization: "Bearer test-cron" } : {},
+	}), { params: Promise.resolve({ schedule }) });
+	assert.equal((await call("frequent", false)).status, 401);
+	assert.equal((await call("frequent", true)).status, 204);
+	assert.equal((await call("daily", false)).status, 401);
+	assert.equal((await call("unknown", true)).status, 404);
+});
+
+test("old queue ticks are acknowledged and real mail still dispatches", async () => {
+	const calls = (globalThis.__mailQueueCalls = []);
+	const consumer = await load("vercel-mail-consumer", "server/runtime/vercel-queue-consumer.ts", {
+		"@/lib/agent/jobs/utils": "export const processAgentDraftJob = async () => {};",
+		"@/lib/deliverability/ingest": "export const createBatchBudget = () => ({});",
+		"@/lib/email/inbound": "export const processInboundMessage = async () => {};",
+		"@/lib/email/send": "export const processOutboundQueue = async (_env, body) => globalThis.__mailQueueCalls.push(body);",
+		"@/lib/email/webhooks": "export const processWebhookRetry = async () => {};",
+		"@/lib/import/jobs": "export const processImportJob = async () => {};",
+		"@/lib/plugins/host": "export const processPluginJob = async () => {};",
+		"../../worker-utils": "export const isInboundQueueMessage = () => false; export const isImportJobMessage = () => false; export const isPluginJobMessage = () => false; export const isWebhookRetryMessage = () => false; export const settleFailedInboundMessage = () => {};",
+	});
+	await withFetch(() => assert.fail("no timer may wake the application"), async () => {
+		await consumer.consumeVercelQueueMessage({}, { queue: "tick" }, 1);
+		const body = { kind: "email.scheduled", jobId: "mail-1" };
+		await consumer.consumeVercelQueueMessage({}, { queue: "outbound", body }, 1);
+		assert.deepEqual(calls, [body]);
+	});
 });
 
 test("a local database file is refused", () => {

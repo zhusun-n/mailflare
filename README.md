@@ -2,7 +2,7 @@
 
 # Mailflare
 
-用自己的域名收发邮件，在一个工作区里管理邮箱、日历、预约和文件。Mailflare 可以部署到 Cloudflare Workers、Vercel 或 Docker。本自托管 fork 默认启用 Team 功能，包括品牌定制、账户管理、无限席位、共享邮箱和邮件转发。
+用自己的域名收发邮件，管理邮箱、账户、域名和邮件规则。默认安装精简为邮件应用，以降低托管数据库的资源消耗。Mailflare 可以部署到 Cloudflare Workers、Vercel 或 Docker。本自托管 fork 默认启用 Team 功能，包括品牌定制、账户管理、无限席位、共享邮箱和邮件转发。
 
 [项目功能](#项目功能) · [Cloudflare Workers 部署](#cloudflare-workers-部署) · [Vercel 部署](#vercel-部署) · [Docker 与本地开发](#docker-与本地开发)
 
@@ -19,11 +19,6 @@
     <td align="center"><img src="screenshots/2.png" alt="域名" width="320"><br>域名</td>
     <td align="center"><img src="screenshots/3.png" alt="邮箱" width="320"><br>邮箱</td>
   </tr>
-  <tr>
-    <td align="center"><img src="screenshots/4.png" alt="日历" width="320"><br>日历</td>
-    <td align="center"><img src="screenshots/5.png" alt="预约" width="320"><br>预约</td>
-    <td align="center"><img src="screenshots/6.png" alt="云盘" width="320"><br>云盘</td>
-  </tr>
 </table>
 
 ## 项目功能
@@ -32,12 +27,8 @@
 | --- | --- |
 | 邮件 | 自定义域名邮箱、邮箱别名、共享收件箱、会话标签和 API 发信。每个域名可分别选择 Cloudflare、Resend 或 Amazon SES 收信和发信。 |
 | 收件规则 | 按条件存储、转发、拒收或归类来信，可单独整理订阅简报和推广邮件。 |
-| 日历和联系人 | 支持重复日程、时区和邮件邀请，可通过 CalDAV 和 CardDAV 同步。 |
-| 预约 | 通过公开链接让他人预约你的空闲时段。 |
-| 云盘 | 存储和共享文件。 |
-| AI 助手 | 搜索邮件、起草回复、管理日程，并通过 MCP 连接其他 AI 工具。 |
 | 管理后台 | 管理用户、邮箱权限、API 密钥和 Webhook，查看审计日志，备份和恢复数据。 |
-| 数据导入 | 支持 `.eml`、`.mbox` 和 [Google Takeout](docs/import.md)，可迁移邮件、日历、联系人和云盘文件。支持的平台也可从 IMAP 导入邮件。 |
+| 数据导入 | 支持 `.eml`、`.mbox` 和 [Google Takeout](docs/import.md) 邮件导入。支持的平台也可从 IMAP 导入邮件。 |
 
 界面支持 34 种语言，可将新访客的默认语言设为简体中文。 [语言设置](docs/localization.md)
 
@@ -149,17 +140,13 @@ Vercel Hobby 适用于个人非商业用途。选择套餐前，查看函数、B
 
 1. 使用自定义域名时，在 **Settings → Domains** 添加域名，按提示完成 DNS 验证，并同步更新 `APP_URL`。让生产域名可以直接接收邮件服务商和定时任务的请求。若项目的 **Deployment Protection** 拦截了生产域名，在生产环境解除该限制。 [配置自定义域名](https://vercel.com/docs/domains/working-with-domains/add-a-domain) · [Deployment Protection](https://vercel.com/docs/deployment-protection)
 2. 在 **Deployments** 对生产部署执行 **Redeploy**，让服务连接和环境变量生效。部署成功后打开 `/setup`，等待数据库迁移，创建首个管理员。Turso 首次初始化可能需要几分钟。如果检查持续卡住，到函数日志中查看 `/api/setup/prepare`。 [首次安装说明](docs/deploy-vercel.md#first-setup)
-3. 使用默认 Vercel Queues 时，准备好本机环境变量 `CRON_SECRET`，把下面的示例域名改为生产站点，然后执行一次。提醒、导入和清理等任务随后由队列每五分钟调度。成功时接口返回 HTTP `200`，响应中的 `failed` 为空数组。使用 QStash 时，按指南建立 QStash 的五分钟计划。 [定时任务说明](docs/deploy-vercel.md#five-minute-schedule) · [Vercel Cron 鉴权](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs#securing-cron-jobs)
+3. 后台维护由 Vercel 每天 02:00 UTC 自动运行一次。收信、发信和定时发送继续使用现有 Webhook 和队列，无需启动五分钟循环。旧 `/api/internal/cron/frequent` 路径鉴权后返回 HTTP `204`，此前设置过 QStash 五分钟计划时可将它删除。 [每日维护说明](docs/deploy-vercel.md#daily-mail-maintenance)
+
+   需要手动维护时，可以调用每日接口。
 
    ```bash
-   curl --fail-with-body https://mail.example.com/api/internal/cron/frequent \
+   curl --fail-with-body https://mail.example.com/api/internal/cron/daily \
      -H "Authorization: Bearer $CRON_SECRET"
-   ```
-
-   在 PowerShell 中可用同一个环境变量执行。
-
-   ```powershell
-   Invoke-RestMethod 'https://mail.example.com/api/internal/cron/frequent' -Headers @{ Authorization = "Bearer $env:CRON_SECRET" }
    ```
 
 ### 第四步 · 配置收发信

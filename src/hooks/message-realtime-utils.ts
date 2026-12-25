@@ -4,8 +4,9 @@ import { hasActivePushSubscription } from "@/lib/push/client";
 import { formatSenderLabel } from "@/lib/email/sender-label";
 
 export const REALTIME_FALLBACK_INTERVAL_MS = 60_000;
-/** Where there is no WebSocket at all (Vercel), the lists refresh this often instead. */
-export const REALTIME_POLL_INTERVAL_MS = 30_000;
+/** Vercel polls while the user is active; an unattended tab must let the database sleep. */
+export const REALTIME_POLL_INTERVAL_MS = 120_000;
+export const REALTIME_POLL_IDLE_MS = 5 * 60_000;
 export const REALTIME_HEARTBEAT_INTERVAL_MS = 25_000;
 export const REALTIME_RECONNECT_MAX_MS = 30_000;
 const BROWSER_NOTIFICATIONS_ENABLED_KEY = "mailflare:browser-notifications-enabled";

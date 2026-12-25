@@ -1,4 +1,5 @@
 import { isEmailAppOn } from "@/lib/apps/mail-app";
+import { isAppBuilt } from "@/lib/apps/availability";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { emitAfterReceive } from "@/lib/plugins/host";
 import { getDb } from "@/db";
@@ -258,7 +259,7 @@ export async function processInboundMessage(
 		if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, threadId || messageId, filedLabelId);
 		if (!inserted.length) return;
 		await storeMessageAttachments(env, messageId, parsed.attachments);
-		if (status !== "spam" && status !== "trash") {
+		if (status !== "spam" && status !== "trash" && isAppBuilt("app-calendar")) {
 			try {
 				await registerInboundInvite(env, { userId: decision.mailbox.userId, mailboxId: decision.mailbox.mailboxId, messageId, senderAddress: fromAddr, attachments: parsed.attachments });
 			} catch (error) {

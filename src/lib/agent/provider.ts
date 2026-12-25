@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { isVercelRuntime } from "@/lib/runtime";
 import { appSettings } from "@/db/schema";
 import type { AgentProviderConfig, AgentProviderPreset, AgentProviderPublicConfig } from "./provider-types";
 import { AGENT_SETTINGS_ID, DEFAULT_CLOUDFLARE_MODEL, PROVIDER_BASE_URLS } from "./provider-constants";
@@ -14,6 +15,7 @@ export function resolveAgentBaseUrl(preset: AgentProviderPreset, customUrl: stri
 }
 
 export async function getAgentEnabled(env: CloudflareEnv): Promise<boolean> {
+	if (isVercelRuntime(env)) return false;
 	const [saved] = await getDb(env).select({ enabled: appSettings.agentEnabled }).from(appSettings).where(eq(appSettings.id, AGENT_SETTINGS_ID)).limit(1);
 	return saved?.enabled ?? true;
 }

@@ -7,7 +7,7 @@ import { loadApp, sharedMailboxSeed } from "./helpers/real-db.mjs";
 // what that buys and that it leaves the page and counts plans alone.
 const { app, newDatabase } = await loadApp("planner-statistics", `
 	export { refreshPlannerStatistics } from "./src/lib/scheduled/planner-statistics.ts";
-	export { dailyJobs } from "./src/lib/scheduled/jobs.ts";
+	export { dailyJobs, vercelMailDailyJobs } from "./src/lib/scheduled/jobs.ts";
 `);
 
 const LOOKUPS = {
@@ -55,4 +55,12 @@ test("it is a daily job, skips other dialects and survives a database that refus
 	console.warn = () => {};
 	t.after(() => (console.warn = warn));
 	assert.equal(await app.refreshPlannerStatistics({ DB: refusing }), false);
+});
+
+
+test("Vercel batches mail and account maintenance in its daily run", () => {
+	assert.deepEqual(app.vercelMailDailyJobs({}, new Date()).map((job) => job.name), [
+		"Scheduled backup", "Account retention", "Expired auth row purge", "Scheduled domain removals",
+		"Import job sweep", "Deliverability daily job", "Email retention", "Email daily jobs",
+	]);
 });

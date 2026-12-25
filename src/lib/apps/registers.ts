@@ -27,10 +27,15 @@ export async function activePlugins(env: CloudflareEnv, uses: (plugin: PluginDef
 }
 
 /** Runs the recurring tasks of every active app for one cadence. One failing task is logged and never stops the others. */
-export async function runAppJobs(env: CloudflareEnv, now: Date, schedule: AppJobEntry["schedule"]): Promise<void> {
-	for (const plugin of await activePlugins(env, (item) => !!item.registers?.["app.jobs"]?.some((job) => job.schedule === schedule))) {
+export async function runAppJobs(
+	env: CloudflareEnv,
+	now: Date,
+	schedule: AppJobEntry["schedule"],
+	include: (plugin: PluginDefinition, job: AppJobEntry) => boolean = () => true,
+): Promise<void> {
+	for (const plugin of await activePlugins(env, (item) => !!item.registers?.["app.jobs"]?.some((job) => job.schedule === schedule && include(item, job)))) {
 		for (const job of plugin.registers?.["app.jobs"] ?? []) {
-			if (job.schedule !== schedule) continue;
+			if (job.schedule !== schedule || !include(plugin, job)) continue;
 			try {
 				await job.run({ env, now });
 			} catch (error) {

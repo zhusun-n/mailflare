@@ -99,7 +99,7 @@ export function createVercelEnv(input: Vars = process.env): CloudflareEnv {
 		INBOUND_QUEUE: queue("inbound"),
 		OUTBOUND_QUEUE: queue("outbound"),
 		AGENT_QUEUE: queue("agent"),
-		VERCEL_QUEUES: qstash ? undefined : openVercelQueues(vars.VERCEL_ENV),
+		VERCEL_QUEUES: qstash ? undefined : openVercelQueues(),
 		// No WebSockets on Vercel: the browser polls. The stub stays so new-mail push notifications still go out.
 		REALTIME: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
 		ASSETS: openVercelAssets(appUrl),

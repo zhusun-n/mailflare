@@ -8,14 +8,12 @@ export type QueueName = "inbound" | "outbound" | "agent";
 
 export type QueueEnvelope = { body: unknown; attempt: number };
 
-/** What travels on the Vercel Queues topic. `tick` is the five-minute schedule. */
+/** `tick` is retained for acknowledging messages queued before the daily-only schedule. */
 export type VercelQueueMessage = { queue: QueueName; body: unknown } | { queue: "tick" };
 
 /** The `VERCEL_QUEUES` entry of the Vercel env, present when Vercel Queues is the backend. */
 export type VercelQueues = {
 	handleCallback: (typeof import("@vercel/queue"))["handleCallback"];
-	/** Asks for the next five-minute run. Safe to call often; never throws. */
-	ensureTick: () => Promise<void>;
 };
 
 export type QStashConfig = { token: string; url: string; currentSigningKey: string; nextSigningKey: string };

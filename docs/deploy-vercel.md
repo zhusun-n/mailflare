@@ -23,8 +23,7 @@ The app does not start until all of these are set. It lists what is missing.
 3. With S3 or Backblaze, [allow browser uploads](#bucket-cors).
 4. Turn off **Deployment Protection** for the production domain, so schedules and mail providers can reach it.
 5. Open `/setup`, wait for [first setup](#first-setup), create the admin account and add your domain.
-6. Start the [five-minute schedule](#five-minute-schedule).
-7. Set up [receiving](#receiving-mail) and [sending](#sending-mail).
+6. Set up [receiving](#receiving-mail) and [sending](#sending-mail).
 
 Preview deployments need their own database, storage and `APP_URL`.
 
@@ -75,37 +74,27 @@ If it seems stuck:
 3. Move the functions near the [database](#database) and redeploy.
 4. Still stuck? Search the Vercel logs for `/api/setup/prepare`.
 
-### Five-minute schedule
+### Daily mail maintenance
 
-Reminders, imports, promotions sorting, auto-update and cleanup run every five minutes. Hobby allows only daily cron, so Mailflare schedules its own next run with a delayed queue message. Start it after deploying:
+The default fork builds Email and its mail, storage and database connectors, opening the inbox after sign-in. Calendar, bookings, calls, contacts, Drive, Launcher and tracking are excluded by `mailflare.config.json`.
 
-```bash
-curl https://mail.example.com/api/internal/cron/frequent -H "Authorization: Bearer $CRON_SECRET"
-```
+Vercel performs maintenance once a day at 02:00 UTC. Incoming provider webhooks, outgoing mail and delayed sends still use their existing delivery paths and queue messages. There is no recurring five-minute queue. Existing deliveries to `/api/internal/cron/frequent` are acknowledged after authentication without starting a job. Remove any previously configured QStash five-minute schedule.
 
-It runs on production only. If it stops, the next queued job or the daily cron (03:00 UTC) restarts it. It uses your queue quota.
+The daily task covers account and domain removal, expired authentication rows, mail import recovery, configured backups, deliverability and email retention. Automatic follow-up reminders, promotions backfill, AI jobs and plugin update polling are disabled in this Vercel deployment. Receiving providers must use webhooks or the Cloudflare relay; IMAP polling is not part of the mail-only Vercel build.
 
-#### With QStash
-
-If you use QStash, create this schedule once instead:
+To run the daily task manually:
 
 ```bash
-curl -X POST "https://qstash.upstash.io/v2/schedules/https://mail.example.com/api/internal/cron/frequent" \
-  -H "Authorization: Bearer $QSTASH_TOKEN" \
-  -H "Upstash-Schedule-Id: mailflare-frequent" \
-  -H "Upstash-Cron: */5 * * * *" \
-  -H "Upstash-Method: GET" \
-  -H "Upstash-Retries: 0" \
-  -H "Upstash-Forward-Authorization: Bearer $CRON_SECRET"
+curl https://mail.example.com/api/internal/cron/daily -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-Outside the default region, use your `QSTASH_URL` as the host. Rerunning updates the schedule. It uses 288 messages a day.
+The browser refreshes visible mail lists every two minutes while active and pauses polling after five minutes without interaction. Returning to the tab refreshes the mail list.
 
 ## Optional services
 
 | Replace | With | Variables |
 | --- | --- | --- |
-| Vercel Queues | [Upstash QStash](https://upstash.com/docs/qstash), plus its [schedule](#with-qstash) | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, and `QSTASH_URL` outside the default region |
+| Vercel Queues | [Upstash QStash](https://upstash.com/docs/qstash) | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, and `QSTASH_URL` outside the default region |
 | Database rate limits | Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_*`) |
 
 ## Receiving mail
@@ -165,4 +154,4 @@ Add `INBOUND_WEBHOOK_SECRET`, `SMOKE_TO` and `SMOKE_API_KEY` to also test delive
 | Data disappears after deploy | Database branching | Turn it off |
 | Setup stuck | Many migrations or distant database | See [first setup](#first-setup) |
 | Large uploads fail | Bucket CORS | See [bucket CORS](#bucket-cors) |
-| Reminders do not fire | Schedule not started | Start the [schedule](#five-minute-schedule) |
+| Database quota exhausted | Compute or transfer allowance | Check database usage. The [daily schedule](#daily-mail-maintenance) lets the database sleep when unused. |

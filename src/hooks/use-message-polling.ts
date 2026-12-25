@@ -15,6 +15,7 @@ import {
 	REALTIME_FALLBACK_INTERVAL_MS,
 	REALTIME_HEARTBEAT_INTERVAL_MS,
 	REALTIME_POLL_INTERVAL_MS,
+	REALTIME_POLL_IDLE_MS,
 	isRealtimeSocketAvailable,
 	countsDeltaForNewMessage,
 	showBrowserNewMessageNotification,
@@ -37,6 +38,8 @@ export function useMessagePolling(): MessageRealtimeState {
 		let connected = false;
 		let hadConnection = false;
 		let lastForegroundRefreshAt = 0;
+		let lastActivityAt = Date.now();
+		const socketAvailable = isRealtimeSocketAvailable();
 		let leader = false;
 		let sessionToken = getClientSessionToken();
 		let stopped = false;
@@ -55,8 +58,10 @@ export function useMessagePolling(): MessageRealtimeState {
 		function startFallbackRefresh() {
 			if (fallbackTimer) return;
 			fallbackTimer = window.setInterval(() => {
-				if (!connected && document.visibilityState === "visible") dispatchMessagesChanged();
-			}, isRealtimeSocketAvailable() ? REALTIME_FALLBACK_INTERVAL_MS : REALTIME_POLL_INTERVAL_MS);
+				if (connected || document.visibilityState !== "visible") return;
+				if (!socketAvailable && Date.now() - lastActivityAt >= REALTIME_POLL_IDLE_MS) return;
+				dispatchMessagesChanged();
+			}, socketAvailable ? REALTIME_FALLBACK_INTERVAL_MS : REALTIME_POLL_INTERVAL_MS);
 		}
 
 		function setConnected(value: boolean) {
@@ -202,6 +207,7 @@ export function useMessagePolling(): MessageRealtimeState {
 		function refreshOnForeground(force: boolean) {
 			if (document.visibilityState !== "visible") return;
 			const now = Date.now();
+			lastActivityAt = now;
 			if (connected && !force) return;
 			if (now - lastForegroundRefreshAt < 1_000) return;
 			lastForegroundRefreshAt = now;
@@ -215,6 +221,13 @@ export function useMessagePolling(): MessageRealtimeState {
 
 		function onFocus() {
 			refreshOnForeground(false);
+		}
+
+		function onActivity() {
+			const now = Date.now();
+			const wasIdle = now - lastActivityAt >= REALTIME_POLL_IDLE_MS;
+			lastActivityAt = now;
+			if (wasIdle) refreshOnForeground(false);
 		}
 
 		function onStorageChange() {
@@ -231,6 +244,11 @@ export function useMessagePolling(): MessageRealtimeState {
 		window.addEventListener("mailflare:messages-changed", onLocalMessagesChanged);
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		window.addEventListener("focus", onFocus);
+		if (!socketAvailable) {
+			window.addEventListener("pointerdown", onActivity);
+			window.addEventListener("keydown", onActivity);
+			window.addEventListener("wheel", onActivity, { passive: true });
+		}
 		startFallbackRefresh();
 		requestLeadership();
 
@@ -241,6 +259,9 @@ export function useMessagePolling(): MessageRealtimeState {
 			window.removeEventListener("mailflare:messages-changed", onLocalMessagesChanged);
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 			window.removeEventListener("focus", onFocus);
+			window.removeEventListener("pointerdown", onActivity);
+			window.removeEventListener("keydown", onActivity);
+			window.removeEventListener("wheel", onActivity);
 			if (leader) channel?.postMessage({ type: "status", connected: false } satisfies RealtimeChannelMessage);
 			lockAbort?.abort();
 			releaseLeader?.();

@@ -6,7 +6,7 @@ import { processWebhookRetry, type WebhookRetryMessage } from "@/lib/email/webho
 import { processImportJob } from "@/lib/import/jobs";
 import { processPluginJob } from "@/lib/plugins/host";
 import { isImportJobMessage, isInboundQueueMessage, isPluginJobMessage, isWebhookRetryMessage, settleFailedInboundMessage } from "../../worker-utils";
-import { isQueueName, publishToQStash, queueDestination, QUEUE_MAX_RETRIES, type QStashConfig, type QueueName, type VercelQueueMessage, type VercelQueues } from "./vercel-queue";
+import { isQueueName, publishToQStash, queueDestination, QUEUE_MAX_RETRIES, type QStashConfig, type QueueName, type VercelQueueMessage } from "./vercel-queue";
 
 /** Routes a message by its shape, exactly as the `queue` handler in worker.ts does. */
 async function dispatch(env: CloudflareEnv, body: unknown, attempt: number): Promise<void> {
@@ -57,39 +57,14 @@ export class QueueRetry extends Error {
 	}
 }
 
-/** Deliveries of one five-minute message before it is given up; the daily cron restarts the schedule. */
-const TICK_MAX_DELIVERIES = 3;
-/** Under the function's own limit, so a slow run is acknowledged rather than started again. */
-const TICK_TIMEOUT_MS = 290_000;
-
-/** Calls the cron route on `APP_URL`, so the schedule follows production from one deployment to the next. */
-async function runTick(env: CloudflareEnv, deliveryCount: number): Promise<void> {
-	if (deliveryCount > TICK_MAX_DELIVERIES) return;
-	const secret = (env as unknown as { CRON_SECRET?: string }).CRON_SECRET?.trim();
-	let status: number;
-	try {
-		const response = await fetch(`${env.APP_URL}/api/internal/cron/frequent`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(TICK_TIMEOUT_MS) });
-		status = response.status;
-	} catch (error) {
-		if (error instanceof Error && error.name === "TimeoutError") return;
-		console.warn("The five-minute run could not be reached", error);
-		throw new QueueRetry(60);
-	}
-	// 500 (a job failed) and 504 (it ran out of time) mean the route ran.
-	if ((status >= 200 && status < 300) || status === 500 || status === 504) return;
-	console.warn("The five-minute run was refused", { status });
-	throw new QueueRetry(60);
-}
-
 /** Processes one Vercel Queues delivery. Returning acknowledges it; `QueueRetry` brings it back. */
 export async function consumeVercelQueueMessage(env: CloudflareEnv, message: VercelQueueMessage, deliveryCount: number): Promise<void> {
-	if (message?.queue === "tick") return runTick(env, deliveryCount);
+	// A previously queued maintenance tick must be acknowledged without waking the database.
+	if (message?.queue === "tick") return;
 	if (!message || !isQueueName(message.queue)) {
 		console.error("Unknown queue message dropped");
 		return;
 	}
-	// Any traffic restarts a schedule that stopped.
-	await (env as unknown as { VERCEL_QUEUES?: VercelQueues }).VERCEL_QUEUES?.ensureTick();
 	const { queue, body } = message;
 	// A function that crashes or times out never reaches the catch below, so the limit is checked here too.
 	if (deliveryCount > QUEUE_MAX_RETRIES[queue] + 1) return;
