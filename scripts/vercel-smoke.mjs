@@ -5,7 +5,7 @@
  *   node scripts/vercel-smoke.mjs https://mail.example.com
  *
  * Always: the app answers, the internal routes refuse strangers, DAV methods reach the server.
- * With CRON_SECRET: the daily mail maintenance runs and the old frequent route is inactive.
+ * With CRON_SECRET: the daily backup and any scheduled housekeeping run; the old frequent route is inactive.
  * With INBOUND_WEBHOOK_SECRET and SMOKE_TO (an existing mailbox): sends a small and a 5 MB message through the
  * relay endpoints, so a large upload goes through object storage.
  * With SMOKE_API_KEY (read scope) as well: waits for both to be delivered, which proves the queue round-trip.
@@ -53,7 +53,7 @@ for (const path of ["/dav/", "/.well-known/caldav"]) {
 
 if (CRON_SECRET) {
 	await check("old frequent cron is inactive", async () => void expect(await fetch(`${base}/api/internal/cron/frequent`, { headers: { Authorization: `Bearer ${CRON_SECRET}` } }), 204));
-	await check("daily mail maintenance runs", async () => {
+	await check("daily backup and scheduled housekeeping run", async () => {
 		const response = await fetch(`${base}/api/internal/cron/daily`, { headers: { Authorization: `Bearer ${CRON_SECRET}` } });
 		const body = await response.json().catch(() => ({}));
 		if (response.status !== 200) throw new Error(`${response.status}, failed: ${body.failed?.join(", ")}`);

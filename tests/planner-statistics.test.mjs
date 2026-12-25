@@ -58,9 +58,13 @@ test("it is a daily job, skips other dialects and survives a database that refus
 });
 
 
-test("Vercel batches mail and account maintenance in its daily run", () => {
-	assert.deepEqual(app.vercelMailDailyJobs({}, new Date()).map((job) => job.name), [
+test("Vercel backs up on all seven days and runs housekeeping only on Sunday UTC", () => {
+	const sunday = Date.UTC(2026, 11, 27, 2);
+	assert.deepEqual(app.vercelMailDailyJobs({}, new Date(sunday)).map((job) => job.name), [
 		"Scheduled backup", "Account retention", "Expired auth row purge", "Scheduled domain removals",
-		"Import job sweep", "Deliverability daily job", "Email retention", "Email daily jobs",
+		"Import job sweep", "Deliverability maintenance", "Email retention", "Email housekeeping",
 	]);
+	for (let day = 1; day < 7; day += 1) {
+		assert.deepEqual(app.vercelMailDailyJobs({}, new Date(sunday + day * 86_400_000)).map((job) => job.name), ["Scheduled backup"]);
+	}
 });

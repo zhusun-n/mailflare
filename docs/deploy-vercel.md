@@ -78,11 +78,11 @@ If it seems stuck:
 
 The default fork builds Email and its mail, storage and database connectors, opening the inbox after sign-in. Calendar, bookings, calls, contacts, Drive, Launcher and tracking are excluded by `mailflare.config.json`.
 
-Vercel performs maintenance once a day at 02:00 UTC. Incoming provider webhooks, outgoing mail and delayed sends still use their existing delivery paths and queue messages. There is no recurring five-minute queue. Existing deliveries to `/api/internal/cron/frequent` are acknowledged after authentication without starting a job. Remove any previously configured QStash five-minute schedule.
+Vercel backs up the database once a day at 02:00 UTC. The automatic backup is enabled with a daily schedule on Vercel, preserving the configured backup exclusions and retention policy. Incoming provider webhooks, outgoing mail and delayed sends still use their existing delivery paths and queue messages. There is no recurring five-minute queue. Existing deliveries to `/api/internal/cron/frequent` are acknowledged after authentication without starting a job. Remove any previously configured QStash five-minute schedule.
 
-The daily task covers account and domain removal, expired authentication rows, mail import recovery, configured backups, deliverability and email retention. Automatic follow-up reminders, promotions backfill, AI jobs and plugin update polling are disabled in this Vercel deployment. Receiving providers must use webhooks or the Cloudflare relay; IMAP polling is not part of the mail-only Vercel build.
+On Sundays (UTC), after a successful backup, the same invocation also runs account and domain removal, expired authentication rows, mail import recovery, backup retention, deliverability and email retention. If the backup fails, cleanup waits to protect existing data. Automatic follow-up reminders, promotions backfill, AI jobs and plugin update polling are disabled in this Vercel deployment. Receiving providers must use webhooks or the Cloudflare relay; IMAP polling is not part of the mail-only Vercel build.
 
-To run the daily task manually:
+To run the daily backup and that day’s scheduled tasks manually:
 
 ```bash
 curl https://mail.example.com/api/internal/cron/daily -H "Authorization: Bearer $CRON_SECRET"

@@ -58,18 +58,22 @@ export function dailyJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 /**
  * This fork's Vercel mail-only installation can let a hosted database sleep between real requests.
  * Webhook mail intake, outgoing delivery, and delayed sends have their own queue messages.
- * Run housekeeping together once per day, without plugin discovery or optional app timers.
+ * Back up every day; run all other housekeeping on Sunday (UTC), using the same invocation so the
+ * database only needs to wake once. The cron handler runs the backup before any weekly cleanup.
  */
 export function vercelMailDailyJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
+	const maintenanceDay = now.getUTCDay() === 0;
+	const backup = { name: "Scheduled backup", run: () => runScheduledDatabaseBackup(env, now, { forceDaily: true, pruneExpired: maintenanceDay }) };
+	if (!maintenanceDay) return [backup];
 	return [
-		{ name: "Scheduled backup", run: () => runScheduledDatabaseBackup(env, now) },
+		backup,
 		{ name: "Account retention", run: () => runAccountRetention(env, now) },
 		{ name: "Expired auth row purge", run: () => purgeExpiredAuthRows(env, now) },
 		{ name: "Scheduled domain removals", run: () => runDomainDeletions(env, now) },
 		{ name: "Import job sweep", run: () => sweepImportJobs(env, now) },
-		{ name: "Deliverability daily job", run: () => runDeliverabilityDaily(env, now) },
+		{ name: "Deliverability maintenance", run: () => runDeliverabilityDaily(env, now) },
 		{ name: "Email retention", run: () => runAppJobs(env, now, "frequent", (plugin, job) => plugin.id === "app-email" && (job.id === "trash-retention" || job.id === "undo-claim-prune")) },
-		{ name: "Email daily jobs", run: () => runAppJobs(env, now, "daily", (plugin) => plugin.id === "app-email") },
+		{ name: "Email housekeeping", run: () => runAppJobs(env, now, "daily", (plugin) => plugin.id === "app-email") },
 	];
 }
 

@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { getDb } from "@/db";
 import { backups, backupSettings } from "@/db/schema";
 import { newId } from "@/lib/ids";
+import { isVercelRuntime } from "@/lib/runtime";
 import type { BackupScheduleType, BackupTableGroupId } from "./types";
 import { BACKUP_SETTINGS_ID, getUtcDayBounds, isBackupDue } from "./utils";
 import { parseExcludedBackupTableGroups } from "./table-groups";
@@ -14,6 +15,17 @@ export async function getBackupSettings(env: CloudflareEnv) {
 		.where(eq(backupSettings.id, BACKUP_SETTINGS_ID))
 		.limit(1);
 	return settings ? { ...settings, excludedTableGroups: parseExcludedBackupTableGroups(settings.excludedTableGroups) } : undefined;
+}
+
+/** Keep the Vercel deployment's required daily backup enabled, including older installations seeded as disabled. */
+export async function ensureDailyBackupSchedule(env: CloudflareEnv, now: Date): Promise<void> {
+	const settings = await getBackupSettings(env);
+	if (settings?.enabled && settings.scheduleType === "daily" && settings.scheduleValue == null) return;
+	const daily = { enabled: true, scheduleType: "daily" as const, scheduleValue: null, updatedAt: now };
+	await getDb(env).insert(backupSettings).values({ id: BACKUP_SETTINGS_ID, ...daily }).onConflictDoUpdate({
+		target: backupSettings.id,
+		set: daily,
+	});
 }
 
 /** A backup normally finishes in minutes; one still queued or running after this was killed with its Worker. */
@@ -71,6 +83,16 @@ export async function createScheduledBackupIfDue(env: CloudflareEnv, now: Date):
 	return createBackupRecord(env, "scheduled");
 }
 
+/** A concurrent daily invocation may find an existing queued or running backup rather than a completed one. */
+export async function hasCompletedScheduledBackupToday(env: CloudflareEnv, now: Date): Promise<boolean> {
+	const { start, end } = getUtcDayBounds(now);
+	const [backup] = await getDb(env).select({ id: backups.id }).from(backups).where(and(
+		eq(backups.trigger, "scheduled"), eq(backups.status, "completed"),
+		gte(backups.createdAt, new Date(start)), lt(backups.createdAt, new Date(end)),
+	)).limit(1);
+	return !!backup;
+}
+
 export async function updateBackupSettings(
 	env: CloudflareEnv,
 	input: {
@@ -83,6 +105,7 @@ export async function updateBackupSettings(
 	},
 ) {
 	const { excludedTableGroups, ...settings } = input;
+	if (isVercelRuntime(env)) Object.assign(settings, { enabled: true, scheduleType: "daily", scheduleValue: null });
 	await getDb(env)
 		.update(backupSettings)
 		.set({ ...settings, excludedTableGroups: JSON.stringify(excludedTableGroups), updatedAt: new Date() })

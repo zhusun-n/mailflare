@@ -2,10 +2,10 @@ import { and, eq, inArray, lt } from "drizzle-orm";
 import { getDb } from "@/db";
 import { backups } from "@/db/schema";
 import { writeDatabaseBackup } from "./export";
-import { createScheduledBackupIfDue, failStuckBackups, getBackupSettings } from "./service";
+import { createScheduledBackupIfDue, ensureDailyBackupSchedule, failStuckBackups, getBackupSettings, hasCompletedScheduledBackupToday } from "./service";
 import { BACKUP_PREFIX, createBackupFilename } from "./utils";
 
-export async function runDatabaseBackup(env: CloudflareEnv, backupId: string): Promise<void> {
+export async function runDatabaseBackup(env: CloudflareEnv, backupId: string, options: { pruneExpired?: boolean } = {}): Promise<void> {
 	const db = getDb(env);
 	try {
 		await db
@@ -29,7 +29,7 @@ export async function runDatabaseBackup(env: CloudflareEnv, backupId: string): P
 				error: null,
 			})
 			.where(eq(backups.id, backupId));
-		await deleteExpiredBackups(env);
+		if (options.pruneExpired !== false) await deleteExpiredBackups(env);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "Backup failed";
 		await db
@@ -40,14 +40,16 @@ export async function runDatabaseBackup(env: CloudflareEnv, backupId: string): P
 	}
 }
 
-export async function runScheduledDatabaseBackup(env: CloudflareEnv, now: Date): Promise<void> {
+export async function runScheduledDatabaseBackup(env: CloudflareEnv, now: Date, options: { forceDaily?: boolean; pruneExpired?: boolean } = {}): Promise<void> {
+	if (options.forceDaily) await ensureDailyBackupSchedule(env, now);
 	await failStuckBackups(env, now);
 	const backupId = await createScheduledBackupIfDue(env, now);
 	if (backupId) {
-		await runDatabaseBackup(env, backupId);
+		await runDatabaseBackup(env, backupId, { pruneExpired: options.pruneExpired });
 		return;
 	}
-	await deleteExpiredBackups(env);
+	if (options.forceDaily && !await hasCompletedScheduledBackupToday(env, now)) throw new Error("Daily backup has not completed");
+	if (options.pruneExpired !== false) await deleteExpiredBackups(env);
 }
 
 export async function deleteExpiredBackups(env: CloudflareEnv): Promise<number> {

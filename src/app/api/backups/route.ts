@@ -10,6 +10,7 @@ import {
 import { authorizeBackupAdmin } from "./admin";
 import { parseBackupSettingsInput } from "./utils";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
+import { isVercelRuntime } from "@/lib/runtime";
 
 export async function GET(request: Request) {
 	const auth = await authorizeBackupAdmin(request);
@@ -20,8 +21,10 @@ export async function GET(request: Request) {
 			getBackupSettings(env),
 			listBackups(env),
 		]);
+		const forceDaily = isVercelRuntime(env);
 		return NextResponse.json({
-			settings,
+			settings: settings && forceDaily ? { ...settings, enabled: true, scheduleType: "daily", scheduleValue: null } : settings,
+			forceDaily,
 			backups: backupList,
 			configuration: getBackupConfigurationStatus(env),
 		});

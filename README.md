@@ -140,9 +140,9 @@ Vercel Hobby 适用于个人非商业用途。选择套餐前，查看函数、B
 
 1. 使用自定义域名时，在 **Settings → Domains** 添加域名，按提示完成 DNS 验证，并同步更新 `APP_URL`。让生产域名可以直接接收邮件服务商和定时任务的请求。若项目的 **Deployment Protection** 拦截了生产域名，在生产环境解除该限制。 [配置自定义域名](https://vercel.com/docs/domains/working-with-domains/add-a-domain) · [Deployment Protection](https://vercel.com/docs/deployment-protection)
 2. 在 **Deployments** 对生产部署执行 **Redeploy**，让服务连接和环境变量生效。部署成功后打开 `/setup`，等待数据库迁移，创建首个管理员。Turso 首次初始化可能需要几分钟。如果检查持续卡住，到函数日志中查看 `/api/setup/prepare`。 [首次安装说明](docs/deploy-vercel.md#first-setup)
-3. 后台维护由 Vercel 每天 02:00 UTC 自动运行一次。收信、发信和定时发送继续使用现有 Webhook 和队列，无需启动五分钟循环。旧 `/api/internal/cron/frequent` 路径鉴权后返回 HTTP `204`，此前设置过 QStash 五分钟计划时可将它删除。 [每日维护说明](docs/deploy-vercel.md#daily-mail-maintenance)
+3. Vercel 每天 02:00 UTC 自动备份数据库（即北京时间 10:00），仅周日备份成功后执行其他账户、邮件和域名维护。收信、发信和定时发送继续使用现有 Webhook 和队列，无需启动五分钟循环。旧 `/api/internal/cron/frequent` 路径鉴权后返回 HTTP `204`，此前设置过 QStash 五分钟计划时可将它删除。 [每日维护说明](docs/deploy-vercel.md#daily-mail-maintenance)
 
-   需要手动维护时，可以调用每日接口。
+   需要手动启动当天的备份和计划任务时，可以调用每日接口。
 
    ```bash
    curl --fail-with-body https://mail.example.com/api/internal/cron/daily \

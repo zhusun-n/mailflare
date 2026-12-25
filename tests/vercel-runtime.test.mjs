@@ -136,6 +136,34 @@ test("legacy frequent cron acknowledges old ticks without opening the database",
 	assert.equal((await call("unknown", true)).status, 404);
 });
 
+test("weekly cleanup follows a successful backup and stays paused when backup fails", async (t) => {
+	const previous = process.env.CRON_SECRET;
+	process.env.CRON_SECRET = "test-cron";
+	t.after(() => {
+		if (previous === undefined) delete process.env.CRON_SECRET;
+		else process.env.CRON_SECRET = previous;
+	});
+	const calls = (globalThis.__cronOrder = []);
+	globalThis.__backupSuccess = false;
+	const cron = await load("vercel-backup-first", "src/app/api/internal/cron/[schedule]/route.ts", {
+		"@/lib/api-keys": "export const timingSafeEqualText = (a, b) => a === b;",
+		"@/lib/runtime": "export const isVercelRuntime = () => true;",
+		"@/lib/cloudflare": "export const getEnv = () => ({});",
+		"@/lib/scheduled/jobs": "export const vercelMailDailyJobs = () => [{name: 'backup'}, {name: 'cleanup'}]; export const runScheduledJob = async (job) => { globalThis.__cronOrder.push(job.name); return job.name !== 'backup' || globalThis.__backupSuccess; };",
+	});
+	const run = () => cron.GET(new Request("https://mail.example.com/api/internal/cron/daily", { headers: { Authorization: "Bearer test-cron" } }), { params: Promise.resolve({ schedule: "daily" }) });
+	const failed = await run();
+	assert.equal(failed.status, 500);
+	assert.deepEqual(await failed.json(), { ran: 1, failed: ["backup"], skipped: ["cleanup"] });
+	assert.deepEqual(calls, ["backup"]);
+	globalThis.__backupSuccess = true;
+	calls.length = 0;
+	const successful = await run();
+	assert.equal(successful.status, 200);
+	assert.deepEqual(await successful.json(), { ran: 2, failed: [] });
+	assert.deepEqual(calls, ["backup", "cleanup"]);
+});
+
 test("old queue ticks are acknowledged and real mail still dispatches", async () => {
 	const calls = (globalThis.__mailQueueCalls = []);
 	const consumer = await load("vercel-mail-consumer", "server/runtime/vercel-queue-consumer.ts", {

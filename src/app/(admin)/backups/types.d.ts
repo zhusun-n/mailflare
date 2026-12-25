@@ -28,6 +28,7 @@ export type BackupItem = {
 
 export type BackupsResponse = {
 	settings: BackupSettings;
+	forceDaily?: boolean;
 	backups: BackupItem[];
 	configuration: {
 		configured: boolean;

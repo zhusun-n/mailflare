@@ -69,6 +69,7 @@ export default function BackupsPage() {
   });
 
   const settings = editedSettings ?? backups.data?.settings ?? null;
+  const forceDaily = backups.data?.forceDaily === true;
   const lastSavedSettings = () => savedSettings.current ?? backups.data?.settings ?? null;
 
   const saveSettings = useMutation({
@@ -248,7 +249,7 @@ export default function BackupsPage() {
                 <Switch
                   id="automatic-backup-switch"
                   checked={settings.enabled}
-                  disabled={autoSaveSettings.isPending}
+                  disabled={forceDaily || autoSaveSettings.isPending}
                   onCheckedChange={(enabled) => autoSaveSettings.mutate({ ...settings, enabled })}
                 />
               </div>
@@ -261,7 +262,7 @@ export default function BackupsPage() {
                         id="schedule-type"
                         value={settings.scheduleType}
                         containerClassName="w-1/2 max-w-52 shrink-0 text-sm"
-                        disabled={autoSaveSettings.isPending}
+                        disabled={forceDaily || autoSaveSettings.isPending}
                         onChange={(event) => {
                           const scheduleType = event.target
                             .value as BackupSettings["scheduleType"];
